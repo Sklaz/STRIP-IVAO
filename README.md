@@ -41,6 +41,38 @@ Dans Aurora, active **Settings → Other → Software → 3rd Party Software Acc
 
 Les consignes d’altitude, de vitesse, de transpondeur, de point ou cap et de poste sont affichées sur les strips IVAO dont l’indicatif est présent dans Aurora. La liaison lit les données du radar et conserve la répartition des strips propre à E-Strips.
 
+## Aide au contrôle
+
+Le bouton **OUTILS** regroupe les réglages ci-dessous. Les réglages propres à un terrain (plages de codes, SID par piste, règles de postes) sont enregistrés par code OACI.
+
+- **Mouvements proposés.** E-Strips lit la vitesse sol, le cap, l’état au sol et la phase IVAO de chaque avion. Quand un avion au parking dépasse 5 kt, son strip clignote avec « → ROULAGE ? ». Au-delà de 40 kt dans l’axe d’une piste, il propose « → DÉCOLLAGE ? ». À l’arrivée, il propose l’atterrissage, la piste dégagée, le roulage puis le parking. Un clic sur la proposition la valide et le × l’ignore. Par défaut, une fiche IVAO garde son état tant que tu ne valides pas. Le mode « Appliquer automatiquement » rétablit l’ancien comportement.
+- **Contrôles de cohérence.** Un badge ⚠ CONTRÔLE, à la couleur ATTENTION, signale :
+  - un RFL contraire à la règle semi-circulaire, d’après la route directe entre les deux terrains ;
+  - un plan VFR à un niveau IFR ;
+  - une SID incompatible avec la piste, selon la table du terrain ;
+  - une piste hors service ;
+  - un transpondeur attribué deux fois ou hors de la plage du terrain ;
+  - un sillage incohérent avec le type avion.
+
+  Un clic sur le badge affiche le détail.
+- **Sillage au départ.** Après chaque décollage, un bandeau décompte l’espacement et les départs suivants sur la même piste affichent « SILLAGE m:ss ». Le minuteur applique les valeurs RECAT-EU ou OACI de la paire d’avions. Ajoute une minute pour un départ depuis une intersection.
+- **Vent et pistes.** Le détail météo affiche les composantes de face, arrière et de travers pour chaque QFU, rafales comprises. Si le vent arrière dépasse la tolérance sur une piste en service, un bandeau propose la piste opposée, par exemple « ENVISAGER 26R ».
+- **Clairance.** Le menu d’un strip ou la touche C prépare le texte en français, en anglais et en format texte IVAO à partir du plan de vol. Le texte reprend la destination, la SID, la piste, le niveau initial, le transpondeur et le QNH.
+- **Strips immobiles.** Un indicateur ⏱ montre depuis combien de minutes un vol en mouvement n’a pas changé d’état ni de baie.
+- **Postes de stationnement.** Les arrivées reçoivent une proposition « POSTE ? » selon des règles par compagnie, sillage, catégorie RECAT ou type. La fenêtre de poste affiche une mini-carte des postes OpenStreetMap et des pistes. [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API)
+- **Raccourcis clavier.** Appuie sur ? pour la liste. Les flèches sélectionnent un strip et Alt + flèches le déplacent. Les lettres S, R, A et Q ouvrent les champs, V valide la proposition et Suppr archive le strip.
+- **Fenêtre tactile.** **FENÊTRE TACTILE** ouvre une seconde fenêtre aux strips agrandis pour un écran tactile. Les deux fenêtres partagent le même tableau.
+- **Formation.** **FORMATION** lance des scénarios de trafic fictif programmés en mode simulation : vague de départs, vague d’arrivées, trafic mixte, urgence et plans de vol à corriger. Tu peux ensuite rejouer la session à partir du journal et exporter le débriefing en CSV.
+
+## Multi-postes
+
+Plusieurs postes E-Strips (SOL, TWR, APP…) peuvent partager les strips du même aérodrome en temps réel. Un strip posé dans la baie TWR sur le poste SOL apparaît dans la baie TWR de la tour. Chaque poste garde son affichage de baies.
+
+1. Sur le PC hôte, ouvre **MULTI-POSTES** puis **HÉBERGER UNE SESSION**. E-Strips ouvre un relais WebSocket sur le port TCP 4311 et affiche les adresses du réseau local ainsi qu’un code de session. Sous Windows, autorise Node.js dans le pare-feu pour les réseaux privés uniquement.
+2. Sur chaque autre poste, ouvre **MULTI-POSTES**, saisis l’adresse de l’hôte, le code et le nom du poste, puis **CONNECTER**.
+
+Seuls les strips, leur ordre et les mouvements de piste transitent par le relais. Le reste de E-Strips continue d’écouter uniquement sur `127.0.0.1`. Pour changer le port du relais, ajoute `EFS_SYNC_PORT` à ton fichier `.env`. Pour deux postes sur le même PC, utilise deux navigateurs ou deux profils, car les fenêtres d’un même profil partagent leur tableau.
+
 ## Sauvegardes
 
 Garde la même adresse dans ton navigateur pour retrouver tes sauvegardes et ton historique. Pour transférer tes préférences vers un autre ordinateur, ouvre **Paramètres → Profil de configuration**. Le profil contient les baies, les couleurs et les réglages IVAO. L’export de session est disponible séparément pour transférer aussi les fiches et les données de l’aérodrome.
