@@ -104,6 +104,12 @@ const efsSync = (() => {
   const movementKey = item => item.at + '|' + item.callsign + '|' + item.status;
   function flush() {
     if (!welcomed) return;
+    if (!efsTools.distant && helloKey !== roomName()) {
+      // Le profil a changé (prise de service, retour en simulation, autre aérodrome) :
+      // rien de l’ancien tableau ne doit partir dans la salle du nouveau.
+      switchRoom();
+      return;
+    }
     const {entries,movements} = collect();
     if (!entries.length && !movements.length) return;
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({type:'update',entries,movements}));
@@ -229,6 +235,11 @@ const efsSync = (() => {
     if (notices.length) toast('Reçu de ' + from + ' · ' + notices.join(' · '));
   }
   function welcome(message) {
+    if (!efsTools.distant && helloKey !== roomName()) {
+      // Réponse d’une salle quittée entre-temps : on se présente à la bonne.
+      switchRoom();
+      return;
+    }
     const first = !welcomed;
     welcomed = true;
     link.peers = Array.isArray(message.peers) ? message.peers : [];
@@ -241,7 +252,7 @@ const efsSync = (() => {
       logIndex = state.log.length;
       movementKeys = new Set();
     }
-    if (efsTools.distant && typeof message.room === 'string' && /^[A-Z]{4}$/.test(message.room)) adoptAirport(message.room);
+    if (efsTools.distant && typeof message.room === 'string' && /^(?:SIM-)?[A-Z]{4}$/.test(message.room)) adoptAirport(message.room);
     if (efsTools.distant && first) {
       // Le poste distant reflète la salle : ses fiches locales (démonstration, ancienne session) sont retirées.
       const before = state.flights.length;
@@ -268,26 +279,29 @@ const efsSync = (() => {
     renderControl();
   }
 
-  function adoptAirport(code) {
-    link.room = code;
+  function adoptAirport(room) {
+    link.room = room;
+    helloKey = room;
+    const code = room.slice(-4);
     if (state.settings.airport !== code) {
       state.settings = {...state.settings,airport:code,airportName:code,runways:[]};
       commit();
     }
-    helloKey = sessionKey();
   }
 
   // Connexion au relais.
   function url() {
     return 'ws://' + (settings.host.includes(':') && !settings.host.startsWith('[') ? '[' + settings.host + ']' : settings.host) + ':' + settings.port + '/sync';
   }
-  function sessionKey() {
-    return (state.service ? 'IVAO:' : 'SIM:') + state.settings.airport;
+  // Salle du relais : la simulation et le service IVAO d’un même aérodrome restent séparés.
+  function roomName() {
+    if (efsTools.distant) return link.room || state.settings.airport;
+    return (state.service ? '' : 'SIM-') + state.settings.airport;
   }
   let helloKey = '';
   function hello() {
-    link.room = state.settings.airport;
-    helloKey = sessionKey();
+    link.room = roomName();
+    helloKey = link.room;
     socket.send(JSON.stringify({type:'hello',code:settings.code,room:link.room,client:clientId,follow:efsTools.distant,
       position:settings.position || state.service?.station || (efsTools.distant ? 'DISTANT' : 'POSTE')}));
   }
@@ -315,14 +329,18 @@ const efsSync = (() => {
       let message;
       try { message = JSON.parse(event.data); } catch { return; }
       if (message.type === 'welcome') welcome(message);
-      else if (message.type === 'follow' && efsTools.distant && typeof message.room === 'string' && /^[A-Z]{4}$/.test(message.room)) {
+      else if (message.type === 'follow' && efsTools.distant && typeof message.room === 'string' && /^(?:SIM-)?[A-Z]{4}$/.test(message.room)) {
         // Le poste principal a changé d’aérodrome : le poste distant le suit.
         welcomed = false;
         known = new Map();
         adoptAirport(message.room);
         hello();
       }
-      else if (message.type === 'update') applyBatch(message.entries,message.movements,String(message.from ?? 'poste').slice(0,24));
+      else if (message.type === 'update') {
+        if (!welcomed) return;
+        if (!efsTools.distant && helloKey !== roomName()) return switchRoom();
+        applyBatch(message.entries,message.movements,String(message.from ?? 'poste').slice(0,24));
+      }
       else if (message.type === 'peers') {
         link.peers = Array.isArray(message.peers) ? message.peers : [];
         renderControl();
@@ -359,12 +377,17 @@ const efsSync = (() => {
       renderControl();
     }
   }
+  function switchRoom() {
+    clearTimeout(flushTimer);
+    welcomed = false;
+    known = new Map();
+    pending = [];
+    pendingMovements = [];
+    helloKey = roomName();
+    if (socket?.readyState === WebSocket.OPEN) hello();
+  }
   function airportChanged() {
-    if (socket?.readyState === WebSocket.OPEN && helloKey !== sessionKey()) {
-      welcomed = false;
-      known = new Map();
-      hello();
-    }
+    if (!efsTools.distant && welcomed && helloKey !== roomName()) switchRoom();
   }
 
   // Interface.
