@@ -101,3 +101,10 @@ body.touch-mode .suggest-accept { min-height:40px; font-size:14px }
 body.touch-mode .btn { min-height:44px }
 body.touch-mode .popover.menu button { min-height:44px; font-size:15px }
 body.touch-mode .stack { gap:8px }
+
+/* Poste distant (téléphone, tablette) : le poste hôte garde IVAO, Aurora, l’assistant et les exercices. */
+.distant-mode #connect-ivao, .distant-mode #connect-aurora, .distant-mode #take-service, .distant-mode #manex,
+.distant-mode #ai-toggle, .distant-mode #generate, .distant-mode #add-ivao, .distant-mode #training,
+.distant-mode #touch-window { display:none !important }
+.sync-link { word-break:break-all; user-select:all }
+body.distant-mode .tools .actions { display:flex !important; flex-wrap:wrap }

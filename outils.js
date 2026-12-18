@@ -7,6 +7,10 @@ const efsTools = (() => {
   const STAND_KEY = 'atc-efs-workstation.v1.postes.';
   const params = new URLSearchParams(location.search);
   const secondaryWindow = params.has('tactile');
+  // Poste distant : page servie par le relais multi-postes à un téléphone ou une tablette du réseau local.
+  const distant = params.has('distant');
+  // Une fenêtre passive n’interroge ni IVAO ni Aurora et ne lance pas d’exercice.
+  const passive = secondaryWindow || distant;
   const windowId = Math.random().toString(36).slice(2);
   const DEFAULT_CONFIG = {movementMode:'suggest',checks:true,wakeTimers:true,wakeScheme:'recat',tailwindLimit:0,
     crosswindLimit:20,agingMinutes:10,standSuggestions:true,airports:{}};
@@ -1092,6 +1096,10 @@ const efsTools = (() => {
       document.body.classList.add('touch-mode');
       document.title = 'E-Strips · Fenêtre tactile';
     }
+    if (distant) {
+      document.body.classList.add('touch-mode','distant-mode');
+      document.title = 'E-Strips · Poste distant';
+    }
     if ('BroadcastChannel' in globalThis) {
       channel = new BroadcastChannel('efs-etat');
       channel.onmessage = event => {
@@ -1101,7 +1109,7 @@ const efsTools = (() => {
     document.addEventListener('keydown',shortcuts);
     $('tools-settings').onclick = toolsDialog;
     $('touch-window').onclick = openTouchWindow;
-    $('touch-window').hidden = secondaryWindow;
+    $('touch-window').hidden = passive;
     $('tool-banners').addEventListener('click',event => {
       const action = event.target.closest('[data-banner]')?.dataset.banner;
       if (action === 'wind-details') weatherDialog();
@@ -1112,7 +1120,7 @@ const efsTools = (() => {
     });
   }
 
-  return {secondaryWindow,init,tick,afterSave,render:render_,renderBanners,stripClass,stripBanner,stripBadges,onStripButton,menuItems,
+  return {secondaryWindow,distant,passive,init,tick,afterSave,render:render_,renderBanners,stripClass,stripBanner,stripBadges,onStripButton,menuItems,
     proposeMovements,runwayTitle,windTable,windowId,clearanceDialog,standDialog,
     get config() { return config; },
     // Exposés pour les tests et les autres modules.

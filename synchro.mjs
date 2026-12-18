@@ -1,6 +1,7 @@
 // Relais WebSocket pour partager les strips entre plusieurs postes E-Strips (SOL, TWR, APP…).
 // Implémentation minimale de RFC 6455 sans dépendance : messages texte, ping, fermeture.
 import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
 
@@ -11,6 +12,19 @@ const MAX_ENTRIES = 800;
 const MAX_MOVEMENTS = 400;
 const TOMBSTONE_AGE = 60 * 60 * 1000;
 const ORIGIN = /^http:\/\/(?:127\.0\.0\.1|localhost):\d{2,5}$/;
+// Le relais sert aussi la page aux téléphones et tablettes du réseau local, seulement par adresse IP
+// (un nom de domaine inconnu pourrait viser le relais par rebond DNS).
+const LAN_HOST = /^(?:\d{1,3}(?:\.\d{1,3}){3}|localhost):\d{2,5}$/;
+const PAGES = new Map([
+  ['/index.html',['index.html','text/html; charset=utf-8']],
+  ['/timezone-lookup.js',['timezone-lookup.js','text/javascript; charset=utf-8']],
+  ['/assistant.js',['assistant.js','text/javascript; charset=utf-8']],
+  ['/assistant.css',['assistant.css','text/css; charset=utf-8']],
+  ['/outils.js',['outils.js','text/javascript; charset=utf-8']],
+  ['/outils.css',['outils.css','text/css; charset=utf-8']],
+  ['/synchro.js',['synchro.js','text/javascript; charset=utf-8']],
+  ['/formation.js',['formation.js','text/javascript; charset=utf-8']]
+]);
 const ID = /^[\w-]{1,80}$/;
 const ROOM = /^[A-Z]{4}$/;
 export const SYNC_CODE = /^[A-Za-z0-9-]{6,40}$/;
@@ -23,6 +37,33 @@ function digest(value) {
 export function lanAddresses() {
   return Object.values(networkInterfaces()).flat()
     .filter(item => item && item.family === 'IPv4' && !item.internal).map(item => item.address);
+}
+function sameHostOrigin(req) {
+  const host = req.headers.host ?? '';
+  return LAN_HOST.test(host) && req.headers.origin === 'http://' + host;
+}
+async function servePage(req,res) {
+  const reply = (status,body,type = 'text/plain; charset=utf-8',extra = {}) => {
+    res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+      'Referrer-Policy':'no-referrer','Cross-Origin-Resource-Policy':'same-origin','X-Frame-Options':'DENY',...extra});
+    res.end(body);
+  };
+  try {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return reply(405,'Méthode non autorisée.');
+    if (!LAN_HOST.test(req.headers.host ?? '')) return reply(403,'Ouvre le poste distant par l’adresse IP du PC hôte.');
+    const url = new URL(req.url,'http://' + req.headers.host);
+    if (url.pathname === '/' || (url.pathname === '/index.html' && !url.searchParams.has('distant'))) {
+      return reply(302,'','text/plain; charset=utf-8',{Location:'/index.html?distant=1'});
+    }
+    if (url.pathname.startsWith('/api/')) {
+      return reply(404,JSON.stringify({error:'Indisponible sur un poste distant : utilise le PC hôte.'}),'application/json; charset=utf-8');
+    }
+    const page = PAGES.get(url.pathname);
+    if (!page) return reply(404,'Page introuvable.');
+    return reply(200,req.method === 'HEAD' ? '' : await readFile(new URL(page[0],import.meta.url)),page[1]);
+  } catch {
+    if (!res.headersSent) reply(500,'Erreur du relais.');
+  }
 }
 export function syncStatus() {
   return {hosting:Boolean(hub),port:hub?.port ?? null,addresses:hub ? lanAddresses() : [],
@@ -88,12 +129,15 @@ function handleMessage(client,text) {
       send(client,{type:'error',message:'Présentation du poste invalide.'});
       return close(client,1008);
     }
-    client.room = message.room;
     client.id = message.client;
     client.position = typeof message.position === 'string' ? message.position.trim().slice(0,24) || 'POSTE' : 'POSTE';
+    client.follow = message.follow === true;
+    // Un poste distant rejoint la salle des postes principaux, quel que soit son propre aérodrome.
+    const leader = client.follow ? [...hub.clients].find(other => other.room && !other.follow) : null;
+    client.room = leader?.room ?? message.room;
     const target = room(client.room);
     prune(target);
-    send(client,{type:'welcome',peers:peers(client.room),entries:[...target.entries.values()],movements:target.movements});
+    send(client,{type:'welcome',room:client.room,peers:peers(client.room),entries:[...target.entries.values()],movements:target.movements});
     broadcast(client.room,{type:'peers',peers:peers(client.room)},client);
     return;
   }
@@ -105,8 +149,12 @@ function handleMessage(client,text) {
     broadcast(previous,{type:'peers',peers:peers(previous)});
     const target = room(client.room);
     prune(target);
-    send(client,{type:'welcome',peers:peers(client.room),entries:[...target.entries.values()],movements:target.movements});
+    send(client,{type:'welcome',room:client.room,peers:peers(client.room),entries:[...target.entries.values()],movements:target.movements});
     broadcast(client.room,{type:'peers',peers:peers(client.room)},client);
+    if (!client.follow) {
+      // Les postes distants suivent le poste principal qui change d’aérodrome.
+      for (const other of hub.clients) if (other.follow && other.room === previous) send(other,{type:'follow',room:client.room});
+    }
     return;
   }
   if (message.type !== 'update') return;
@@ -191,12 +239,12 @@ function upgrade(req,socket) {
     req.headers['sec-websocket-version'] !== '13' || !/^[A-Za-z0-9+/]{22}==$/.test(req.headers['sec-websocket-key'] ?? '')) {
     return reject('400 Bad Request');
   }
-  if (!ORIGIN.test(req.headers.origin ?? '')) return reject('403 Forbidden');
+  if (!ORIGIN.test(req.headers.origin ?? '') && !sameHostOrigin(req)) return reject('403 Forbidden');
   if (hub.clients.size >= MAX_CLIENTS) return reject('503 Service Unavailable');
   const accept = createHash('sha1').update(req.headers['sec-websocket-key'] + GUID).digest('base64');
   socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n');
   socket.setNoDelay(true);
-  const client = {socket,address,buffer:Buffer.alloc(0),fragments:[],room:null,position:'',id:'',closed:false};
+  const client = {socket,address,buffer:Buffer.alloc(0),fragments:[],room:null,position:'',id:'',follow:false,closed:false};
   hub.clients.add(client);
   const hello = setTimeout(() => { if (!client.room) close(client,1008); },8000);
   const heartbeat = setInterval(() => { if (client.socket.writable) client.socket.write(frame(9)); },25000);
@@ -220,10 +268,7 @@ export async function startHub(code,port = Number(process.env.EFS_SYNC_PORT || 4
     hub.codeHash = digest(code);
     return syncStatus();
   }
-  const server = createServer((_req,res) => {
-    res.writeHead(426,{'Content-Type':'text/plain; charset=utf-8','Upgrade':'websocket'});
-    res.end('Relais E-Strips multi-postes.');
-  });
+  const server = createServer(servePage);
   const next = {server,port,codeHash:digest(code),clients:new Set(),rooms:new Map(),failures:new Map()};
   server.on('upgrade',(req,socket) => {
     if (hub !== next) return socket.destroy();
