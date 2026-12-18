@@ -3009,6 +3009,12 @@ async function startService(station,isCurrent) {
     runways:existing ? next.settings.runways : [],
     colors:existing ? next.settings.colors : copy(source.settings.colors)};
   next.service = service;
+  // Les vols d’exercice appartiennent au mode simulation : ils ne suivent jamais en service réel.
+  const exercise = next.flights.filter(f => !f.ivao && /\bEXERCICE\b/.test(f.remarks));
+  if (exercise.length) {
+    next.flights = next.flights.filter(f => !exercise.includes(f));
+    for (const f of exercise) next.log.push({at:now(),callsign:f.callsign,field:'Suppression',before:bayCode(f.bay),after:'Exercice'});
+  }
   restoreSessionParameters(next);
   applyBayLayout(next,sharedBayLayout);
   state = next;
@@ -3020,6 +3026,26 @@ async function startService(station,isCurrent) {
   commit();
   ensureAirportReference();
   return true;
+}
+// Fiches sans lien IVAO : exercices, trafic généré, démonstration ou saisies manuelles.
+function offNetworkFlights() {
+  return state.flights.filter(f => !f.ivao);
+}
+function offNetworkHelp() {
+  const count = offNetworkFlights().length;
+  return count ? count + ' fiche(s) du tableau ne viennent pas d’IVAO. Retire-les pour ne garder que le trafic en ligne de ' +
+    esc(state.settings.airport) + ', puis recharge IVAO.' : 'Toutes les fiches du tableau viennent d’IVAO.';
+}
+function purgeOffNetwork() {
+  const removed = offNetworkFlights();
+  if (!removed.length) return;
+  state.flights = state.flights.filter(f => f.ivao);
+  for (const f of removed) log(f.callsign,'Suppression',bayCode(f.bay),'—');
+  if (selectedId && !activeFlight(selectedId)) selectedId = null;
+  clearFilters();
+  commit();
+  toast(removed.length + ' fiche(s) hors IVAO retirée(s). Chargement du trafic IVAO…');
+  if (state.service) refreshService(true);
 }
 async function connectIvao() {
   const button = $('connect-ivao');
@@ -3047,7 +3073,10 @@ function takeServiceDialog() {
       esc(state.service?.station || state.settings.airport) + '"></label>' +
     '<p class="help">Charge les pistes, le METAR et l’ATIS IVAO. Chaque aérodrome conserve ses vols. La configuration des baies est commune.</p>' +
     dialogActions('PRENDRE LE SERVICE') + '</form>' +
-    (state.service ? '<div class="subsection"><button class="btn" id="leave-service">RETOUR AU MODE SIMULATION</button></div>' : ''));
+    (state.service ? '<div class="subsection"><h3>TRAFIC HORS IVAO</h3><p class="help">' + offNetworkHelp() + '</p>' +
+      '<div class="inline"><button class="btn danger" type="button" id="purge-offline"' + (offNetworkFlights().length ? '' : ' disabled') +
+      '>RETIRER ET RECHARGER IVAO</button></div></div>' +
+      '<div class="subsection"><button class="btn" id="leave-service">RETOUR AU MODE SIMULATION</button></div>' : ''));
   const form = body.querySelector('form');
   const input = form.elements.station;
   input.select();
@@ -3071,6 +3100,10 @@ function takeServiceDialog() {
       button.textContent = 'PRENDRE LE SERVICE';
     }
   };
+  const purge = $('purge-offline');
+  if (purge) purge.onclick = () => confirmDialog('RETIRER LE TRAFIC HORS IVAO',
+    'Supprimer les ' + offNetworkFlights().length + ' fiche(s) qui ne viennent pas d’IVAO (exercices, trafic généré, démonstration, saisies manuelles) puis recharger le trafic réel ?',
+    purgeOffNetwork);
   const leave = $('leave-service');
   if (leave) leave.onclick = () => {
     rememberProfile();

@@ -62,7 +62,7 @@ Le bouton **OUTILS** regroupe les réglages ci-dessous. Les réglages propres à
 - **Postes de stationnement.** Les arrivées reçoivent une proposition « POSTE ? » selon des règles par compagnie, sillage, catégorie RECAT ou type. La fenêtre de poste affiche une mini-carte des postes OpenStreetMap et des pistes. [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API)
 - **Raccourcis clavier.** Appuie sur ? pour la liste. Les flèches sélectionnent un strip et Alt + flèches le déplacent. Les lettres S, R, A et Q ouvrent les champs, V valide la proposition et Suppr archive le strip.
 - **Fenêtre tactile.** **FENÊTRE TACTILE** ouvre une seconde fenêtre aux strips agrandis pour un écran tactile. Les deux fenêtres partagent le même tableau.
-- **Formation.** **FORMATION** lance des scénarios de trafic fictif programmés en mode simulation, arrêtés automatiquement à la prise de service : vague de départs, vague d’arrivées, trafic mixte, urgence et plans de vol à corriger. Tu peux ensuite rejouer la session à partir du journal et exporter le débriefing en CSV.
+- **Formation.** **FORMATION** lance des scénarios de trafic fictif programmés en mode simulation, arrêtés automatiquement à la prise de service, qui retire aussi leurs vols : vague de départs, vague d’arrivées, trafic mixte, urgence et plans de vol à corriger. Tu peux ensuite rejouer la session à partir du journal et exporter le débriefing en CSV.
 
 ## Multi-postes
 
@@ -71,6 +71,8 @@ Plusieurs postes E-Strips (SOL, TWR, APP…) peuvent partager les strips du mêm
 1. Sur le PC hôte, ouvre **MULTI-POSTES** puis **HÉBERGER UNE SESSION**. E-Strips ouvre un relais WebSocket sur le port TCP 4311 et affiche les adresses du réseau local ainsi qu’un code de session. Sous Windows, autorise Node.js dans le pare-feu pour les réseaux privés uniquement.
 2. Sur chaque autre poste, ouvre **MULTI-POSTES**, saisis l’adresse de l’hôte, le code et le nom du poste, puis **CONNECTER**.
 3. Sur un téléphone ou une tablette connecté au même Wi-Fi, ouvre dans le navigateur le lien affiché par le PC hôte, par exemple `http://192.168.1.20:4311/#code=ABCD-EFGH`. Le lien contient le code : le poste distant se connecte seul et suit l’aérodrome du PC hôte. Il ne charge ni IVAO, ni Aurora, ni l’assistant.
+
+La simulation et le service IVAO d’un même aérodrome utilisent des salles séparées : les strips d’exercice ne rejoignent jamais une session réelle. En service, **PRISE DE SERVICE → RETIRER ET RECHARGER IVAO** supprime les fiches qui ne viennent pas d’IVAO et recharge le trafic en ligne.
 
 Seuls les strips, leur ordre et les mouvements de piste transitent par le relais, qui sert aussi la page du poste distant. Le reste de E-Strips continue d’écouter uniquement sur `127.0.0.1` : l’adresse `http://IP:4310` ne répond pas depuis un autre appareil, c’est normal. Si le téléphone n’arrive pas à ouvrir le lien, vérifie que le relais est hébergé, que le pare-feu Windows autorise Node.js sur le réseau privé, et que le Wi-Fi n’isole pas les appareils (réseau invité). Pour changer le port du relais, ajoute `EFS_SYNC_PORT` à ton fichier `.env`. Pour deux postes sur le même PC, utilise deux navigateurs ou deux profils, car les fenêtres d’un même profil partagent leur tableau.
 

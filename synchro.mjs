@@ -26,7 +26,7 @@ const PAGES = new Map([
   ['/formation.js',['formation.js','text/javascript; charset=utf-8']]
 ]);
 const ID = /^[\w-]{1,80}$/;
-const ROOM = /^[A-Z]{4}$/;
+const ROOM = /^(?:SIM-)?[A-Z]{4}$/;
 export const SYNC_CODE = /^[A-Za-z0-9-]{6,40}$/;
 
 let hub = null;
