@@ -331,6 +331,7 @@ body[data-interface="modern"].ai-open .ops { grid-template-columns:repeat(auto-f
 }
 </style>
 <link rel="stylesheet" href="assistant.css">
+<link rel="stylesheet" href="outils.css">
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" class="sr-only" aria-hidden="true">
@@ -394,6 +395,10 @@ body[data-interface="modern"].ai-open .ops { grid-template-columns:repeat(auto-f
       <button id="runways" class="btn"><svg class="icon" aria-hidden="true"><use href="#i-runway"/></svg>PISTES</button>
       <button id="history" class="btn"><svg class="icon" aria-hidden="true"><use href="#i-log"/></svg>JOURNAL</button>
       <button id="archives" class="btn"><svg class="icon" aria-hidden="true"><use href="#i-archive"/></svg>ARCHIVES</button>
+      <button id="tools-settings" class="btn" type="button">OUTILS</button>
+      <button id="sync-open" class="btn" type="button" aria-pressed="false">MULTI-POSTES</button>
+      <button id="training" class="btn" type="button">FORMATION</button>
+      <button id="touch-window" class="btn" type="button" title="Ouvrir une fenêtre tactile pour poser les strips sur un deuxième écran">FENÊTRE TACTILE</button>
     </div>
     <div id="filter-options" class="filter-options" hidden>
       <select id="filter-rules" aria-label="Règles de vol"><option value="">Règles de vol</option><option>IFR</option><option>VFR</option><option>Y</option><option>Z</option></select>
@@ -414,9 +419,10 @@ body[data-interface="modern"].ai-open .ops { grid-template-columns:repeat(auto-f
       <span><i class="swatch" style="--ink:var(--attention)"></i>ATTENTION</span>
     </div>
     <button id="bay-visibility" class="btn" type="button" aria-haspopup="dialog">AFFICHAGE DES BAIES</button>
+    <div id="tool-banners" class="tool-banners" aria-live="polite"></div>
   </div>
   <section id="board" class="board" aria-label="Baies de fiches de vol"></section>
-  <footer class="footer"><strong>SIMULATION UNIQUEMENT · USAGE NON OPÉRATIONNEL</strong><span>POIGNÉE : DÉPLACER · CHAMP : ÉDITER · CLIC DROIT / ⋯ : ACTIONS</span><span id="save-state">SAUVEGARDE LOCALE</span></footer>
+  <footer class="footer"><strong>SIMULATION UNIQUEMENT · USAGE NON OPÉRATIONNEL</strong><span>POIGNÉE : DÉPLACER · CHAMP : ÉDITER · CLIC DROIT / ⋯ : ACTIONS · ? : RACCOURCIS</span><span id="save-state">SAUVEGARDE LOCALE</span></footer>
 </main>
 <aside id="ai-panel" aria-labelledby="ai-title" hidden>
   <header class="ai-header">
@@ -470,6 +476,9 @@ body[data-interface="modern"].ai-open .ops { grid-template-columns:repeat(auto-f
 <input id="import-file" type="file" accept=".json,application/json" hidden>
 <input id="profile-file" type="file" accept=".json,application/json" hidden>
 <script src="timezone-lookup.js"></script>
+<script src="outils.js"></script>
+<script src="synchro.js"></script>
+<script src="formation.js"></script>
 <script>
 'use strict';
 // Le statut opérationnel et la position dans le tableau sont indépendants.
@@ -544,8 +553,21 @@ const MOVEMENTS = {landClear:'Clairance d’atterrissage',landed:'Atterrissage',
   holding:'Point d’attente',lineUp:'Clairance d’alignement',linedUp:'Alignement sur piste',
   takeoffClear:'Clairance de décollage',takeoffRoll:'Roulement au décollage',
   airborne:'Décollage',goAround:'Remise de gaz'};
-const TYPES = {A319:'M',A320:'M',A20N:'M',A321:'M',A21N:'M',A333:'H',A359:'H',A388:'J',
-  B738:'M',B77W:'H',B789:'H',BCS1:'M',BCS3:'M',E190:'M',E295:'M',AT76:'M',C172:'L',DA40:'L'};
+// Catégories de turbulence de sillage OACI des types courants (Doc 8643).
+const TYPES = Object.fromEntries([
+  ['J','A388 A225'],
+  ['H','A306 A30B A310 A332 A333 A337 A338 A339 A342 A343 A345 A346 A359 A35K A3ST A124 A400 B742 B744 B748 B74S B762 B763 B764 ' +
+    'B772 B773 B778 B779 B77L B77W B788 B789 B78X BLCF C17 C5M DC10 E3CF E3TF IL76 IL96 K35R MD11'],
+  ['M','A318 A319 A320 A321 A19N A20N A21N AT43 AT45 AT72 AT73 AT75 AT76 B712 B732 B733 B734 B735 B736 B737 B738 B739 B37M B38M ' +
+    'B39M B3XM B752 B753 BCS1 BCS3 C130 C30J C160 CRJ1 CRJ2 CRJ7 CRJ9 CRJX DH8A DH8B DH8C DH8D E135 E145 E170 E175 E190 E195 ' +
+    'E290 E295 E75L E75S F70 F100 RJ85 RJ1H B461 B462 B463 SB20 SF34 D328 J328 MD81 MD82 MD83 MD87 MD88 MD90 CL60 GLEX GL5T ' +
+    'GL7T GLF4 GLF5 GLF6 G280 F900 FA7X FA8X F2TH LJ45 LJ60 LJ75 C56X C68A C700 C750 E55P PC24 E545 E550 A189 EC75 S92 AS32 ' +
+    'NH90 H47 H60 S61 EUFI RFAL MIR2 F16 F18 F35 TOR'],
+  ['L','C150 C152 C162 C172 C177 C182 C206 C208 C210 C310 C340 C414 C421 C510 C525 C25A C25B C25C C25M E50P PC12 PC6T TBM7 TBM8 ' +
+    'TBM9 BE20 BE35 BE36 BE58 BE9L BE76 DHC6 P180 PA18 PA28 PA31 PA32 PA34 PA44 PA46 DA20 DA40 DA42 DA62 SR20 SR22 DR40 M20P ' +
+    'P28A P28B P32R CRUZ TB10 TB20 TB21 RALL AT3 C82R EC20 EC30 EC35 EC45 AS50 AS55 AS65 A109 A119 A139 A169 H160 R22 R44 ' +
+    'R66 B06 B407 B412 B429 B105 ALO3 PC21 TUCA']
+].flatMap(([wake,types]) => types.split(' ').map(type => [type,wake])));
 const FLIGHT_CATEGORIES = {IFR:'IFR',VFR:'VFR',HELICO:'Hélicoptère',MILITAIRE:'Militaire'};
 const HELICOPTER_TYPES = new Set('A109 A139 A169 A189 AS32 AS50 AS55 AS65 B06 B105 B407 B412 B429 EC20 EC25 EC30 EC35 EC45 H47 H60 R22 R44 R66 S61 S76 S92'.split(' '));
 const FLOW_LABELS = {ARR:'Arrivées',DEP:'Départs'};
@@ -553,7 +575,8 @@ const FIELDS = {
   callsign:'Indicatif', aircraft:'Type Aéronef', wake:'Sillage', origin:'Départ OACI', destination:'Destination OACI',
   rules:'Règles de vol', flow:'Sens du trafic', runway:'Piste assignée', current:'Altitude / niveau actuel',
   assigned:'Altitude / niveau assigné', speed:'Vitesse assignée', heading:'Cap magnétique assigné',
-  frequency:'Canal de transfert', route:'Route / SID / STAR', squawk:'Transpondeur', estimate:'Heure estimée UTC',
+  frequency:'Canal de transfert', route:'Route / SID / STAR', rfl:'Niveau de croisière (RFL)', squawk:'Transpondeur',
+  stand:'Poste de stationnement', estimate:'Heure estimée UTC',
   status:'État opérationnel', colorCategory:'Catégorie de couleur', remarks:'Remarques', bay:'Baie', processed:'Traité', attention:'Attention'
 };
 const DEFAULTS = {
@@ -634,6 +657,8 @@ function normalizeFlight(raw,bays = state?.settings.bays ?? DEFAULTS.bays) {
   validate(!RWY_REQUIRED.includes(f.status) || f.runway,'Une piste est requise pour cet état.');
   f.current = level(f.current,FIELDS.current,-1500);
   f.assigned = level(f.assigned,FIELDS.assigned);
+  f.rfl = level(f.rfl.replace(/^F(?=\d{3}$)/,'FL'),FIELDS.rfl);
+  validate(/^[A-Z0-9-]{0,8}$/.test(f.stand),'Poste de stationnement : 1 à 8 lettres, chiffres ou tirets.');
   f.speed = normalizedInteger(f.speed,/^(\d{1,3})\s*(?:KT)?$/,1,999,'Vitesse : 1 à 999 KT.');
   f.heading = normalizedInteger(f.heading,/^(?:HDG\s*)?(\d{1,3})°?$/,1,360,'Cap magnétique : 001 à 360 degrés.');
   if (f.heading) f.heading = f.heading.padStart(3,'0');
@@ -659,6 +684,9 @@ function normalizeNetworkLink(link) {
     altitudeAt:Number.isSafeInteger(link.altitudeAt) && link.altitudeAt > 0 && link.altitudeAt <= 8640000000000000 ? link.altitudeAt : null,
     phase:Object.hasOwn(NETWORK_PHASES,link.phase) ? link.phase : '', gs:Number.isInteger(link.gs) && link.gs >= 0 && link.gs <= 2000 ? link.gs : null,
     inApproachArea:link.inApproachArea === true,
+    onGround:typeof link.onGround === 'boolean' ? link.onGround : null,
+    hdg:Number.isInteger(link.hdg) && link.hdg >= 0 && link.hdg <= 360 ? link.hdg : null,
+    observedStatus:Object.hasOwn(STATUS,link.observedStatus) ? link.observedStatus : '',
     plan:typeof link.plan === 'string' && /^\d{1,20}$/.test(link.plan) ? link.plan : '',
     category:link.category === 'HELICO' || link.category === 'MILITAIRE' ? link.category : '',
     manualFlow:['AUTO','ARR','DEP'].includes(link.manualFlow) ? link.manualFlow : '',
@@ -1008,6 +1036,7 @@ function save(saveParameters = false) {
     $('system-state').textContent = 'MÉMOIRE SEULE';
     toast('Sauvegarde locale indisponible. Les données de session peuvent être exportées en JSON.');
   }
+  efsTools.afterSave();
 }
 function commit(saveParameters = false) {
   render();
@@ -1151,18 +1180,21 @@ function strip(f,hasConflict) {
       '<button type="button" class="cell category-tag" data-field="colorCategory" title="Modifier la catégorie de couleur">' +
       esc(FLIGHT_CATEGORIES[category].toUpperCase()) + '</button>',
     f.heading && !aurora?.waypoint && cell('heading',f.heading,f.heading + '°','CAP'),
+    f.rfl && cell('rfl',f.rfl,f.rfl,'RFL'),
+    f.stand && cell('stand',f.stand,f.stand,'POSTE'),
     f.frequency && cell('frequency',f.frequency,f.frequency,'TRANSFERT'),
     f.remarks && cell('remarks',f.remarks,f.remarks,'REM.'),
     aurora?.waypoint && auroraCell('POINT / CAP',aurora.waypoint),
-    aurora?.gate && auroraCell('POSTE',aurora.gate),
+    aurora?.gate && auroraCell('POSTE AURORA',aurora.gate),
+    efsTools.stripBadges(f),
     f.ivao && '<button type="button" class="cell network-tag' + (f.ivao.absent ? ' lost' : '') +
       '" data-flight title="' + (aurora ? 'Consignes lues dans Aurora' : 'Afficher le suivi IVAO') + '">' +
       (f.ivao.absent ? 'IVAO · SIGNAL PERDU' : aurora ? 'IVAO · AURORA' : 'IVAO') + '</button>'
   ].filter(Boolean).join('');
   return '<article aria-label="Fiche de vol ' + esc(f.callsign) + '" class="strip ' + type +
     (selectedId === f.id ? ' selected' : '') + (attention ? ' attention' : '') + (alert ? ' emergency' : '') +
-    (f.processed ? ' processed' : '') + '" data-id="' + f.id + '">' +
-    '<div class="emergency-banner"' + (alert ? '' : ' hidden') + '>' + esc(alert) + '</div>' +
+    (f.processed ? ' processed' : '') + efsTools.stripClass(f) + '" data-id="' + f.id + '">' +
+    '<div class="emergency-banner"' + (alert ? '' : ' hidden') + '>' + esc(alert) + '</div>' + efsTools.stripBanner(f) +
     '<div class="row identity">' +
       '<button class="grip" type="button" data-grip title="Déplacer la fiche de vol" aria-label="Déplacer ' + f.callsign + '">' + icon('grip') + '</button>' +
       '<button class="cell" type="button" data-flight title="Modifier ' + f.callsign + '"><b class="callsign">' + f.callsign + '</b>' +
@@ -1258,12 +1290,13 @@ function renderOps() {
   const runwayTop = $('runways-top');
   const markup = choices.map(r =>
     '<button class="btn rwy-chip' + (catalogue ? ' catalogue' : '') + (catalogue && r === preferred?.id ? ' suggested' : '') +
-    (conflictKeys.has(runwayKey(r)) ? ' warn' : '') + '" data-runway="' + r + '" title="Piste ' + r + '">' + r + '</button>').join('') ||
+    (conflictKeys.has(runwayKey(r)) ? ' warn' : '') + '" data-runway="' + r + '" title="' + esc('Piste ' + r + efsTools.runwayTitle(r)) + '">' + r + '</button>').join('') ||
     '<span class="muted">Aucune</span>';
   if (runwayTop.dataset.markup !== markup) {
     runwayTop.dataset.markup = markup;
     runwayTop.innerHTML = markup;
   }
+  efsTools.renderBanners();
 }
 function renderInterface() {
   const mode = sharedBayLayout.interfaceMode;
@@ -1287,6 +1320,7 @@ function render() {
   const previous = filter.value;
   filter.innerHTML = option('','Toutes pistes','') + configuredRunways().map(r => option(r,r,previous)).join('');
   renderBoard();
+  efsTools.render();
 }
 function selectStrip(id) {
   selectedId = id;
@@ -1309,8 +1343,9 @@ function fieldControl(key,f) {
   }
   if (key === 'remarks') return '<textarea' + attr + ' rows="2" maxlength="240" placeholder="Remarque du contrôleur">' + esc(value) + '</textarea>';
   const required = key === 'callsign' || (!f.ivao && ['aircraft','origin','destination'].includes(key)) ? ' required' : '';
-  const placeholders = {runway:'26R',squawk:'4271',current:'3000 FT',assigned:'FL120',speed:'220 KT',heading:'270',frequency:'121.800',route:'DCT / SID / STAR'};
-  const lengths = {callsign:7,aircraft:4,origin:4,destination:4,squawk:4,runway:3,route:600};
+  const placeholders = {runway:'26R',squawk:'4271',current:'3000 FT',assigned:'FL120',speed:'220 KT',heading:'270',frequency:'121.800',
+    route:'DCT / SID / STAR',rfl:'FL350',stand:'K12'};
+  const lengths = {callsign:7,aircraft:4,origin:4,destination:4,squawk:4,runway:3,route:600,rfl:8,stand:8};
   const observed = key === 'current' && f.ivao;
   const hint = placeholders[key] && !observed ? ' placeholder="' + placeholders[key] + '"' : '';
   const limit = lengths[key] ? ' maxlength="' + lengths[key] + '"' : '';
@@ -1370,6 +1405,7 @@ function openMenu(f,anchor,point) {
   selectStrip(f.id);
   const menu = [
     ['Modifier le vol',() => flightDialog(f)],
+    ...efsTools.menuItems(f,anchor,point),
     ['Changer la catégorie de couleur',() => editField(f,'colorCategory',anchor,point)],
     ['Changer le statut',() => editField(f,'status',anchor,point)],
     ['Assigner une piste',() => editField(f,'runway',anchor,point)],
@@ -1405,6 +1441,7 @@ $('board').addEventListener('click',event => {
   const button = event.target.closest('button');
   selectStrip(flight.id);
   if (!button) return;
+  if (efsTools.onStripButton(flight,button)) return;
   if (button.hasAttribute('data-menu')) openMenu(flight,button);
   else if (button.hasAttribute('data-flight')) flightDialog(flight);
   else if (button.dataset.field) editField(flight,button.dataset.field,button);
@@ -1561,7 +1598,7 @@ function flightDialog(f,prefill) {
   const defaults = {origin:state.settings.airport,rules:'IFR',flow:'DEP',estimate:utcMinute(10),status:'filed',wake:'M'};
   const initial = f ?? prefill ?? defaults;
   const keys = ['callsign','aircraft','wake','origin','destination','flow','rules','runway','squawk','estimate','status',
-    'colorCategory','current','assigned','speed','heading','frequency','route','remarks'];
+    'colorCategory','current','assigned','speed','heading','frequency','rfl','stand','route','remarks'];
   const body = showDialog(f ? 'VOL / ' + f.callsign : prefill ? 'DUPLIQUER LA FICHE DE VOL' : 'NOUVEAU VOL',
     '<form' + (f?.ivao ? ' data-altitude-flight="' + f.id + '"' : '') + '><div class="form-grid">' +
     keys.map(key => '<label class="field' + (key === 'remarks' ? ' wide' : '') + '">' +
@@ -2220,7 +2257,7 @@ function flushAurora() {
 }
 async function refreshAurora() {
   const link = auroraLink;
-  if (!link.enabled || link.pending) return;
+  if (!link.enabled || link.pending || efsTools.secondaryWindow) return;
   const session = state;
   const airport = state.settings.airport;
   const detectingLocal = link.detectingLocal;
@@ -2451,7 +2488,7 @@ function parseTracker(payload,airport) {
 }
 
 // Les données observées n'attribuent jamais une consigne ou une piste.
-const NETWORK_FIELDS = ['callsign','aircraft','wake','origin','destination','rules','route','estimate','squawk'];
+const NETWORK_FIELDS = ['callsign','aircraft','wake','origin','destination','rules','route','rfl','estimate','squawk'];
 const SIGNAL_GRACE = 3 * MINUTE;
 const TRACKER_INTERVAL = 15000;
 const DEPARTURE_RANGE_NM = 30;
@@ -2513,6 +2550,17 @@ function trackAltitude(track,at) {
   const reportedAt = Date.parse(track.timestamp);
   return {current:Math.round(altitude) + ' FT',altitudeAt:reportedAt > 0 && reportedAt <= at + MINUTE ? reportedAt : at};
 }
+function planLevel(value) {
+  const text = upper(value);
+  const flightLevel = /^F(\d{3})$/.exec(text);
+  if (flightLevel && Number(flightLevel[1]) <= 600) return 'FL' + flightLevel[1];
+  const altitude = /^A(\d{3})$/.exec(text);
+  return altitude && Number(altitude[1]) > 0 ? Number(altitude[1]) * 100 + ' FT' : '';
+}
+function trackHeading(track) {
+  const value = Number(track?.heading);
+  return Number.isFinite(value) && value >= 0 && value <= 360 ? Math.round(value) % 360 : null;
+}
 function trackSquawk(track) {
   const value = track?.transponder;
   const code = Number.isInteger(value) ? String(value).padStart(4,'0') : upper(value);
@@ -2554,10 +2602,11 @@ function networkFlight(pilot,at,airport,reference,existing,manualFlow = existing
   const status = networkStatus(flow,phase,observation);
   return {callsign,aircraft,wake:['L','M','H','J'].includes(wake) ? wake : TYPES[aircraft] ?? '',
     origin:local ? airport : origin,destination:local ? '' : destination,rules,flow,route:upper(plan.route).slice(0,600),
-    estimate:networkEstimate(plan,flow),current:altitude?.current ?? '',squawk,
+    rfl:planLevel(plan.level),estimate:networkEstimate(plan,flow),current:altitude?.current ?? '',squawk,
     status,bay:bayForNetworkFlight(flow,status,undefined,sharedBayLayout,inApproachArea),ivao:{key,plan:networkKey(plan.id),seen:at,
       absent:null,locked:[],phase,category,inApproachArea,
-      altitudeAt:altitude?.altitudeAt,observedSquawk:squawk,manualFlow,
+      altitudeAt:altitude?.altitudeAt,observedSquawk:squawk,manualFlow,observedStatus:status,
+      onGround:typeof track.onGround === 'boolean' ? track.onGround : null,hdg:trackHeading(track),
       gs:Number.isFinite(track.groundSpeed) ? Math.round(track.groundSpeed) : null},observation,inScope};
 }
 function dismissIvao(key,reason = 'delete') {
@@ -2592,7 +2641,9 @@ function updateNetworkFlight(f,report,at,attachManual = false) {
   }
   const observedStatus = networkStatus(flow,report.ivao.phase,report.observation);
   const retainApproach = report.inScope == null && flow === 'ARR' && f.status === 'approach' && observedStatus === 'announced';
-  const status = locked.has('status') || retainApproach ? f.status : observedStatus;
+  // En mode proposition, l’état observé devient une suggestion validée par le contrôleur.
+  const proposeOnly = Boolean(f.ivao) && !resumed && efsTools.proposeMovements() && validStates(flow,rules).includes(f.status);
+  const status = locked.has('status') || retainApproach || proposeOnly ? f.status : observedStatus;
   const inApproachArea = report.inScope == null && report.observation.onGround !== true ?
     f.ivao?.inApproachArea : report.ivao.inApproachArea;
   const reroute = dedicatedNetworkBayCode(flow,status,inApproachArea) || status !== f.status || sharedBayLayout.trafficBays[flow] ||
@@ -2603,7 +2654,7 @@ function updateNetworkFlight(f,report,at,attachManual = false) {
   const altitudeAt = useAltitude ? report.ivao.altitudeAt : f.ivao?.altitudeAt;
   const current = useAltitude ? report.current : f.current;
   const observedSquawk = report.ivao.observedSquawk || f.ivao?.observedSquawk;
-  const ivao = {...report.ivao,altitudeAt,observedSquawk,inApproachArea,locked:[...locked]};
+  const ivao = {...report.ivao,altitudeAt,observedSquawk,inApproachArea,observedStatus,locked:[...locked]};
   const updated = {id:f.id,...normalizeFlight({...f,...changes,flow,rules,status,bay,current,ivao})};
   if (attachManual) log(updated.callsign,'Liaison IVAO','Fiche manuelle','Connecté',at);
   else if (resumed) log(updated.callsign,'Reprise du signal IVAO','Signal perdu','Connecté',at);
@@ -2734,6 +2785,15 @@ function updateTrackWhileEditing(batch) {
       f.ivao.observedSquawk = squawk;
       changed = true;
     }
+    if (track) {
+      const gs = Number.isFinite(track.groundSpeed) ? Math.round(track.groundSpeed) : null;
+      const onGround = typeof track.onGround === 'boolean' ? track.onGround : null;
+      const hdg = trackHeading(track);
+      if (gs !== f.ivao.gs || onGround !== f.ivao.onGround || hdg !== f.ivao.hdg) {
+        Object.assign(f.ivao,{gs:gs != null && gs <= 2000 ? gs : null,onGround,hdg});
+        changed = true;
+      }
+    }
     const altitude = trackAltitude(track,batch.at);
     if (!altitude || altitude.altitudeAt < (f.ivao.altitudeAt ?? 0)) continue;
     if (f.current === altitude.current && f.ivao.altitudeAt === altitude.altitudeAt) continue;
@@ -2805,7 +2865,7 @@ function trackerTraffic(data) {
   return {pilots:data.clients.pilots,at};
 }
 async function refreshService(force = false) {
-  if (!hasNetworkTraffic()) return;
+  if (!hasNetworkTraffic() || efsTools.secondaryWindow) return;
   const session = feeds;
   const airport = state.settings.airport;
   async function refresh(key,url,interval,parse) {
@@ -3103,7 +3163,8 @@ function weatherDialog() {
       (atis.arrivals.length ? ' · Arrivées ' + atis.arrivals.join(' / ') : '') +
       (atis.departures.length ? ' · Départs ' + atis.departures.join(' / ') : '') :
       preferred ? 'Pistes actives non annoncées. Suggestion vent seul · ' + preferred.id + '.' : 'Pistes actives non annoncées.') +
-    '</p><p class="help">Pistes numérotées issues d’OurAirports. La suggestion utilise le vent du METAR et les orientations vraies du catalogue.</p></div>' +
+    '</p><p class="help">Pistes numérotées issues d’OurAirports. La suggestion utilise le vent du METAR et les orientations vraies du catalogue.</p>' +
+    efsTools.windTable(fresh) + '</div>' +
     '<div class="subsection"><h3>POSITIONS EN LIGNE · IVAO WHAZZUP</h3>' + (stations ? '<div class="feed-list">' + stations + '</div>' :
       '<p class="help">' + (online ? 'Aucune position d’aérodrome connectée.' : feeds.tracker.pending ? 'Chargement IVAO…' : 'Flux des positions IVAO indisponible.') +
       '</p>') + '</div></div>');
@@ -3261,6 +3322,7 @@ function clock() {
   $('local-date').textContent = parts ? [parts.day,parts.month,parts.year].join('/') : '';
   flushNetwork();
   flushAurora();
+  efsTools.tick();
 }
 window.efsAssistantContext = (includeBoard = false) => {
   const {airport,airportName,bays,manexUrl} = state.settings;
@@ -3297,6 +3359,9 @@ window.addEventListener('storage',event => {
   else applyBayLayout(state,layout);
   render();
 });
+efsTools.init();
+efsSync.init();
+efsTraining.init();
 clock();
 setInterval(clock,1000);
 setInterval(() => refreshService(),5000);

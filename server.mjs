@@ -4,6 +4,7 @@ import { answerQuestion, assistantStatus } from './assistant-model.mjs';
 import { documentSummary, ICAO, importDocument, listDocuments, MAX_DOCUMENT, readDocument, requireInput } from './assistant-docs.mjs';
 import { loadManex } from './assistant-manex.mjs';
 import { AURORA_CALLSIGN, MAX_AURORA_CALLSIGNS, LOCAL_AURORA_HOST, isAuroraHost, readAurora } from './aurora.mjs';
+import { startHub, stopHub, syncStatus } from './synchro.mjs';
 
 const port = Number(process.env.PORT || 4310);
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('PORT invalide.');
@@ -13,7 +14,11 @@ const staticFiles = new Map([
   ['/index.html',['index.html','text/html; charset=utf-8']],
   ['/timezone-lookup.js',['timezone-lookup.js','text/javascript; charset=utf-8']],
   ['/assistant.js',['assistant.js','text/javascript; charset=utf-8']],
-  ['/assistant.css',['assistant.css','text/css; charset=utf-8']]
+  ['/assistant.css',['assistant.css','text/css; charset=utf-8']],
+  ['/outils.js',['outils.js','text/javascript; charset=utf-8']],
+  ['/outils.css',['outils.css','text/css; charset=utf-8']],
+  ['/synchro.js',['synchro.js','text/javascript; charset=utf-8']],
+  ['/formation.js',['formation.js','text/javascript; charset=utf-8']]
 ]);
 let importing = false;
 let answering = false;
@@ -73,6 +78,13 @@ const server = createServer(async (req,res) => {
       catch { return json(res,503,{error:'Aurora est inaccessible à l’adresse choisie. Vérifie que le logiciel est ouvert et que l’accès tiers est activé.'}); }
       finally { readingAurora = false; }
     }
+    if (req.method === 'GET' && path === '/api/sync/status') return json(res,200,syncStatus());
+    if (req.method === 'POST' && path === '/api/sync/host') {
+      requireInput((req.headers['content-type'] ?? '').startsWith('application/json'),'Requête JSON requise.',415);
+      const input = await readJsonBody(req,1024);
+      return json(res,200,await startHub(input?.code));
+    }
+    if (req.method === 'POST' && path === '/api/sync/stop') return json(res,200,await stopHub());
     if (req.method === 'GET' && path === '/api/assistant/status') return json(res,200,assistantStatus());
     if (req.method === 'GET' && path === '/api/assistant/manex') {
       const airport = url.searchParams.get('airport') ?? '';
