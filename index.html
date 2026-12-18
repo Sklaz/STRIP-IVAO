@@ -2257,7 +2257,7 @@ function flushAurora() {
 }
 async function refreshAurora() {
   const link = auroraLink;
-  if (!link.enabled || link.pending || efsTools.secondaryWindow) return;
+  if (!link.enabled || link.pending || efsTools.passive) return;
   const session = state;
   const airport = state.settings.airport;
   const detectingLocal = link.detectingLocal;
@@ -2865,7 +2865,7 @@ function trackerTraffic(data) {
   return {pilots:data.clients.pilots,at};
 }
 async function refreshService(force = false) {
-  if (!hasNetworkTraffic() || efsTools.secondaryWindow) return;
+  if (!hasNetworkTraffic() || efsTools.passive) return;
   const session = feeds;
   const airport = state.settings.airport;
   async function refresh(key,url,interval,parse) {

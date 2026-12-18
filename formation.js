@@ -78,7 +78,15 @@ const efsTraining = (() => {
     toast('Exercice · ' + f.callsign + (event.kind === 'ARR' ? ' annoncé à l’arrivée' : ' dépose un plan de vol') + '.');
   }
   function tick() {
-    if (!scenario || efsTools.secondaryWindow || drag || !$('popover').hidden || $('dialog').open) return;
+    if (!scenario || efsTools.passive) return;
+    if (state.service) {
+      // Prise de service IVAO : l’exercice appartient au mode simulation et s’arrête sans toucher au journal réel.
+      scenario = null;
+      persist();
+      toast('Exercice arrêté : il ne tourne qu’en mode simulation.');
+      return;
+    }
+    if (drag || !$('popover').hidden || $('dialog').open) return;
     const due = scenario.events.filter(event => event.at <= Date.now());
     if (!due.length) return;
     scenario.events = scenario.events.filter(event => event.at > Date.now());
@@ -283,7 +291,7 @@ const efsTraining = (() => {
 
   function init() {
     $('training').onclick = trainingDialog;
-    if (efsTools.secondaryWindow) $('training').hidden = true;
+    if (efsTools.passive) $('training').hidden = true;
     setInterval(tick,1000);
   }
   return {init,replayDialog,get scenario() { return scenario; }};

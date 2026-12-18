@@ -6,6 +6,18 @@ const efsSync = (() => {
   const clientId = (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)).replace(/[^\w-]/g,'').slice(0,36);
   const OBSERVED = ['seen','altitudeAt','gs','onGround','hdg','observedSquawk','phase','observedStatus','absent','inApproachArea'];
   let settings = loadSettings();
+  if (efsTools.distant) {
+    // Poste distant : le relais qui a servi la page est le poste hôte ; le code peut venir du lien partagé.
+    settings.host = location.hostname;
+    settings.port = Number(location.port) || 80;
+    const code = new URLSearchParams(location.hash.slice(1)).get('code') ?? '';
+    if (/^[A-Za-z0-9-]{6,40}$/.test(code)) {
+      settings.code = code;
+      settings.auto = true;
+    }
+    if (location.hash) history.replaceState(null,'',location.pathname + location.search);
+    saveSettings();
+  }
   let socket = null;
   let link = {status:'off',peers:[],error:'',room:''};
   let known = new Map();
@@ -229,6 +241,18 @@ const efsSync = (() => {
       logIndex = state.log.length;
       movementKeys = new Set();
     }
+    if (efsTools.distant && typeof message.room === 'string' && /^[A-Z]{4}$/.test(message.room)) adoptAirport(message.room);
+    if (efsTools.distant && first) {
+      // Le poste distant reflète la salle : ses fiches locales (démonstration, ancienne session) sont retirées.
+      const before = state.flights.length;
+      state.flights = state.flights.filter(f => remoteIds.has(f.id));
+      pending = [];
+      pendingMovements = [];
+      if (state.flights.length !== before) {
+        selectedId = null;
+        commit();
+      }
+    }
     applyBatch(entries.filter(entry => first || newer(entry.rev,known.get(entry.id)?.rev)),message.movements,entries[0]?.from ?? 'salle',true);
     // Les fiches locales absentes de la salle y sont ajoutées, par exemple après le redémarrage du poste hôte.
     for (const f of state.flights) {
@@ -244,6 +268,15 @@ const efsSync = (() => {
     renderControl();
   }
 
+  function adoptAirport(code) {
+    link.room = code;
+    if (state.settings.airport !== code) {
+      state.settings = {...state.settings,airport:code,airportName:code,runways:[]};
+      commit();
+    }
+    helloKey = sessionKey();
+  }
+
   // Connexion au relais.
   function url() {
     return 'ws://' + (settings.host.includes(':') && !settings.host.startsWith('[') ? '[' + settings.host + ']' : settings.host) + ':' + settings.port + '/sync';
@@ -255,8 +288,8 @@ const efsSync = (() => {
   function hello() {
     link.room = state.settings.airport;
     helloKey = sessionKey();
-    socket.send(JSON.stringify({type:'hello',code:settings.code,room:link.room,client:clientId,
-      position:settings.position || state.service?.station || 'POSTE'}));
+    socket.send(JSON.stringify({type:'hello',code:settings.code,room:link.room,client:clientId,follow:efsTools.distant,
+      position:settings.position || state.service?.station || (efsTools.distant ? 'DISTANT' : 'POSTE')}));
   }
   function connect() {
     disconnect(false);
@@ -282,6 +315,13 @@ const efsSync = (() => {
       let message;
       try { message = JSON.parse(event.data); } catch { return; }
       if (message.type === 'welcome') welcome(message);
+      else if (message.type === 'follow' && efsTools.distant && typeof message.room === 'string' && /^[A-Z]{4}$/.test(message.room)) {
+        // Le poste principal a changé d’aérodrome : le poste distant le suit.
+        welcomed = false;
+        known = new Map();
+        adoptAirport(message.room);
+        hello();
+      }
       else if (message.type === 'update') applyBatch(message.entries,message.movements,String(message.from ?? 'poste').slice(0,24));
       else if (message.type === 'peers') {
         link.peers = Array.isArray(message.peers) ? message.peers : [];
@@ -367,13 +407,16 @@ const efsSync = (() => {
     const body = showDialog('MULTI-POSTES · ' + state.settings.airport,'<div id="sync-dialog">' +
       '<p class="help">Les postes connectés au même code et au même aérodrome partagent leurs strips en temps réel : un strip posé en baie TWR sur le poste SOL apparaît dans la baie TWR de la tour. Chaque poste garde son affichage de baies.</p>' +
       '<div class="subsection"><h3>ÉTAT</h3><div id="sync-state">' + statusHtml() + '</div></div>' +
-      '<div class="subsection"><h3>HÉBERGER SUR CE PC</h3>' + (hosting?.hosting ?
+      (efsTools.distant ? '' : '<div class="subsection"><h3>HÉBERGER SUR CE PC</h3>' + (hosting?.hosting ?
         '<p class="help">Relais ouvert sur le port ' + hosting.port + '. Les autres postes saisissent une de ces adresses et le code :</p><p class="sync-address">' +
         (hosting.addresses.length ? hosting.addresses.map(esc).join(' · ') : '127.0.0.1 (aucun réseau local détecté)') + '</p>' +
+        (hosting.addresses.length ? '<p class="help">Téléphone ou tablette sur le même réseau Wi-Fi : ouvre cette adresse dans son navigateur, le code est inclus.</p>' +
+          hosting.addresses.map(address => '<p class="sync-address sync-link">http://' + esc(address) + ':' + hosting.port + '/#code=' +
+            esc(settings.code) + '</p>').join('') : '') +
         '<div class="inline"><button class="btn danger" type="button" id="sync-stop">ARRÊTER LE RELAIS</button></div>' :
         '<p class="help">Ouvre un relais sur ce PC pour les autres postes du réseau local. Windows peut demander d’autoriser Node.js dans le pare-feu (réseau privé uniquement).</p>' +
         '<div class="inline"><button class="btn" type="button" id="sync-host"' + (location.hostname === '127.0.0.1' || location.hostname === 'localhost' ? '' : ' disabled') +
-        '>HÉBERGER UNE SESSION</button></div>') + '</div>' +
+        '>HÉBERGER UNE SESSION</button></div>') + '</div>') +
       '<form class="subsection"><h3>REJOINDRE</h3><div class="settings-grid">' +
       '<label class="field">Adresse du poste hôte<input name="host" maxlength="64" required autocomplete="off" placeholder="192.168.1.20 ou 127.0.0.1" value="' + esc(settings.host) + '"></label>' +
       '<label class="field">Port<input name="port" type="number" min="1024" max="65535" required value="' + settings.port + '"></label>' +
@@ -425,6 +468,13 @@ const efsSync = (() => {
   }
 
   function init() {
+    if (efsTools.distant) {
+      $('sync-open').onclick = () => syncDialog(true);
+      renderControl();
+      if (settings.auto && settings.code) connect();
+      else syncDialog(true);
+      return;
+    }
     if (efsTools.secondaryWindow) {
       $('sync-open').hidden = true;
       return;
